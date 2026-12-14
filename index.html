@@ -273,7 +273,7 @@ var FIREBASE_CONFIG = {
   function saveCfg(patch){
     cfg = Object.assign({}, cfg, patch);
     render();
-    q = q.then(function(){ return db.doc('config/main').set(cfg); })
+    q = q.then(function(){ return db.doc('config/main').set(patch, {merge:true}); })
          .catch(function(err){ toast('Save failed: '+((err&&err.message)||err)); });
     return q;
   }
@@ -306,6 +306,7 @@ var FIREBASE_CONFIG = {
       });
     }).catch(function(err){
       var denied = err && err.code === 'permission-denied';
+      if (denied && cfg.endsAt) { showModal({icon:'⏱️', title:'Voting has closed', body:'Sorry, the voting time is over. Thank you for taking part!', actions:[{label:'OK', cls:'btn gold', fn:closeModal}]}); return; }
       showModal({icon:'⚠️', title: denied?'Vote not accepted':'Could not submit', body: denied?'Voting may be closed, or a vote from this device was already recorded.':'Please check your connection and try again.', actions:[{label:'OK', cls:'btn gold', fn:closeModal}]});
     });
   }
@@ -349,7 +350,7 @@ var FIREBASE_CONFIG = {
     }).catch(function(){ toast('Could not read votes.'); });
   }
   function reopenVoting(){ expiredShown = false; confettiFired = false; saveCfg({phase:'voting', result:null, reveal:0, endsAt:null}); }
-  function startTimer(secs){ secs = Math.max(5, Math.min(3600, Math.round(Number(secs)||10))); expiredShown = false; saveCfg({timerLen:secs, endsAt:Date.now()+secs*1000}); }
+  function startTimer(secs){ secs = Math.max(5, Math.min(3600, Math.round(Number(secs)||10))); expiredShown = false; saveCfg({timerLen:secs, endsAt:Date.now()+secs*1000, startedAt:firebase.firestore.FieldValue.serverTimestamp()}); }
   function stopTimer(){ expiredShown = false; saveCfg({endsAt:null}); }
   function clockText(ms){ var t = Math.max(0, Math.ceil(ms/1000)), m = Math.floor(t/60), sec = t%60; return (m<10?'0':'')+m+':'+(sec<10?'0':'')+sec; }
   function announce(n){ tab = 'public'; saveCfg({phase:'result', reveal:n}); }
@@ -489,7 +490,7 @@ var FIREBASE_CONFIG = {
 
     wrap.append(h('div',{class:'card'},
       h('h2',null,'⏱ Voting timer'),
-      h('div',{class:'sub'},'Shows a ticking clock on the Live results screen. When it reaches zero, a Crown the winners button appears.'),
+      h('div',{class:'sub'},'Click Start timer to begin. The clock shows on the Live results screen. When it reaches zero, voting closes automatically (3-second grace) and a Crown the winners button appears.'),
       h('div',{class:'row'},
         h('input',{type:'number','data-key':'secs',min:'5',max:'3600',value:String(cfg.timerLen||10),style:'width:100px',onchange:function(e){ var m = Math.max(5,Math.min(3600,Math.round(Number(e.target.value)||10))); saveCfg({timerLen:m}); }}),
         h('span',{class:'note'},'seconds'),
@@ -560,7 +561,7 @@ var FIREBASE_CONFIG = {
     });
     var clock;
     if (closed) clock = h('div',{class:'clock done'},'🔒 Voting closed');
-    else if (rem !== null) clock = h('div',{class:'clock'+(expired?' up':'')}, h('div',{class:'cl'}, expired?'Time’s up!':'Voting closes in'), h('div',{id:'clock',class:'cn'}, clockText(rem)));
+    else if (rem !== null) clock = h('div',{class:'clock'+(expired?' up':'')}, h('div',{class:'cl'}, expired?'Time’s up! Voting closed':'Voting closes in'), h('div',{id:'clock',class:'cn'}, clockText(rem)));
     else clock = h('button',{class:'btn ghost',onclick:function(){ startTimer(cfg.timerLen||10); }},'⏱ Start '+(cfg.timerLen||10)+'-second countdown');
     var closeEl = null;
     if (expired) closeEl = h('button',{class:'btn gold big crownbtn',onclick:function(){ lockResults(true); }},'👑 Crown the winners!');
