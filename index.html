@@ -330,24 +330,34 @@ var FIREBASE_CONFIG = {
     else go();
   }
   function lockResults(keep){
+    // Already closed: never recompute (a tie could otherwise be re-drawn), just show the result.
+    if (cfg.result && cfg.phase !== 'voting') { if (keep !== true) tab = 'draw'; render(); return; }
     db.collection('votes').get().then(function(snap){
-      votes = snap.docs.map(function(d){ return d.data(); });
-      var result = {}, any = false;
-      G.forEach(function(g){
-        var t = tally(g.k), list = contestants(g.k);
-        if (!list.length) { result[g.k] = null; return; }
-        var rows = list.map(function(c){ return {id:c.id, name:c.name, votes:t[c.id]||0}; })
-                       .sort(function(a,b){ return b.votes-a.votes; });
-        var max = rows[0].votes, total = rows.reduce(function(s,r){return s+r.votes;},0);
-        if (total>0) any = true;
-        var tied = rows.filter(function(r){return r.votes===max;});
-        var win = tied[Math.floor(Math.random()*tied.length)];
-        result[g.k] = {rows:rows, winnerId:win.id, total:total, tie:tied.length>1};
-      });
-      if (!any) { toast('No votes have been cast yet.'); return; }
-      if (keep !== true) tab = 'draw';
-      saveCfg({phase:'closed', result:result, reveal:0, endsAt:null});
-    }).catch(function(){ toast('Could not read votes.'); });
+      try {
+        votes = snap.docs.map(function(d){ return d.data(); });
+        var result = {}, any = false;
+        G.forEach(function(g){
+          var t = tally(g.k), list = contestants(g.k);
+          if (!list.length) { result[g.k] = null; return; }
+          var rows = list.map(function(c){ return {id:c.id, name:c.name, votes:t[c.id]||0}; })
+                         .sort(function(a,b){ return b.votes-a.votes; });
+          var max = rows[0].votes, total = rows.reduce(function(s,r){return s+r.votes;},0);
+          if (total>0) any = true;
+          var tied = rows.filter(function(r){return r.votes===max;});
+          var win = tied[Math.floor(Math.random()*tied.length)];
+          result[g.k] = {rows:rows, winnerId:win.id, total:total, tie:tied.length>1};
+        });
+        if (!any) { toast('No votes have been cast yet.'); return; }
+        if (keep !== true) tab = 'draw';
+        saveCfg({phase:'closed', result:result, reveal:0, endsAt:null});
+      } catch (e) {
+        console.error(e);
+        toast('Could not close voting: '+((e && e.message) || e));
+      }
+    }, function(err){
+      console.error(err);
+      toast('Could not read votes ('+((err && err.code) || 'error')+'). Check your connection and try again.');
+    });
   }
   function reopenVoting(){ expiredShown = false; confettiFired = false; flagSent = false; saveCfg({phase:'voting', result:null, reveal:0, endsAt:null, voteClosed:false}); }
   function startTimer(secs){ secs = Math.max(5, Math.min(3600, Math.round(Number(secs)||10))); expiredShown = false; flagSent = false; saveCfg({timerLen:secs, endsAt:Date.now()+secs*1000, voteClosed:false, startedAt:firebase.firestore.FieldValue.serverTimestamp()}); }
@@ -663,6 +673,48 @@ var FIREBASE_CONFIG = {
     }
     if (rem <= -3000 && !cfg.voteClosed && !flagSent) { flagSent = true; saveCfg({voteClosed:true}); }
   }, 500);
+
+  /* ---------- confetti ---------- */
+  function startConfetti(){
+    if (confettiRAF) cancelAnimationFrame(confettiRAF);
+    if (!confettiCv) {
+      confettiCv = document.createElement('canvas');
+      confettiCv.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:45';
+      document.body.appendChild(confettiCv);
+    }
+    var cv = confettiCv, dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
+    cv.width = W*dpr; cv.height = H*dpr;
+    var ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+    var colors = ['#e2b857','#b8892b','#d96b94','#6b1d3a','#2f6f73','#ffffff','#f3d58a','#4a3a8a','#e8504a'];
+    var ps = [];
+    function burst(n, x, y, dir){
+      for (var i=0;i<n;i++){
+        var a = (-Math.PI/2) + dir*(Math.random()*0.9) + (Math.random()-.5)*0.4, sp = 11 + Math.random()*13;
+        ps.push({x:x,y:y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,w:6+Math.random()*7,h:9+Math.random()*9,rot:Math.random()*6.28,vr:(Math.random()-.5)*.4,c:colors[Math.floor(Math.random()*colors.length)],t:Math.random()*6.28});
+      }
+    }
+    function rain(n){
+      for (var i=0;i<n;i++) ps.push({x:Math.random()*W,y:-20,vx:(Math.random()-.5)*2,vy:2+Math.random()*3,w:6+Math.random()*7,h:9+Math.random()*9,rot:Math.random()*6.28,vr:(Math.random()-.5)*.3,c:colors[Math.floor(Math.random()*colors.length)],t:Math.random()*6.28});
+    }
+    var t0 = performance.now(), fired = {};
+    burst(90, 0, H, 1); burst(90, W, H, -1);
+    (function frame(now){
+      var el = now - t0;
+      if (el>900 && !fired.b2){ fired.b2=1; burst(80, 0, H, 1); burst(80, W, H, -1); }
+      if (el>1800 && !fired.b3){ fired.b3=1; burst(70, W*0.25, H, 0.6); burst(70, W*0.75, H, -0.6); }
+      if (el<4500) rain(3);
+      ctx.clearRect(0,0,W,H);
+      for (var i=ps.length-1;i>=0;i--){
+        var p = ps[i];
+        p.vy += 0.28; p.vx *= 0.992; p.vy *= 0.992; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.t += 0.12;
+        if (p.y > H + 30) { ps.splice(i,1); continue; }
+        ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot); ctx.scale(1, Math.cos(p.t));
+        ctx.fillStyle = p.c; ctx.fillRect(-p.w/2,-p.h/2,p.w,p.h); ctx.restore();
+      }
+      if (el < 7000 || ps.length) confettiRAF = requestAnimationFrame(frame);
+      else { ctx.clearRect(0,0,W,H); confettiRAF = null; }
+    })(t0);
+  }
 
   var resizeT = null;
   window.addEventListener('resize', function(){
