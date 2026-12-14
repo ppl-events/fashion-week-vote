@@ -92,6 +92,9 @@ canvas{display:block;max-width:100%}
 .btn.big{padding:17px 34px;font-size:18px;border-radius:99px;min-height:56px;box-shadow:var(--shadow)}
 .linkbtn{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;opacity:.55;cursor:pointer;margin-top:22px}
 .linkbtn:hover{opacity:1}
+.floatnav{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:40;display:flex;gap:6px;opacity:.4;transition:opacity .2s}
+.floatnav:hover,.floatnav:focus-within{opacity:1}
+.floatnav button{border:0;background:var(--card);color:var(--ink);border-radius:99px;height:28px;padding:0 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;box-shadow:var(--shadow)}
 .cog{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:40;opacity:.25;border:0;background:var(--card);color:var(--ink);border-radius:99px;width:36px;height:36px;font-size:16px;cursor:pointer}
 .cog:hover{opacity:1}
 .livedot{display:inline-flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.2em;font-size:13px;color:var(--danger);text-transform:uppercase}
@@ -588,7 +591,9 @@ var FIREBASE_CONFIG = {
             }),
             h('button',{class:'tab',onclick:adminSignOut},'Sign out')));
         } else {
-          app.append(h('button',{class:'cog',title:'Organiser menu',onclick:function(){ barOpen=true; render(); }},'⚙'));
+          app.append(h('div',{class:'floatnav'},
+            h('button',{title:'Back to organiser Setup',onclick:function(){ tab='setup'; barOpen=false; render(); }},'🏠 Home'),
+            h('button',{title:'Organiser menu',onclick:function(){ barOpen=true; render(); }},'⚙')));
         }
         view = tab==='setup' ? setupView() : tab==='qr' ? qrView() : tab==='live' ? liveView() : tab==='draw' ? drawView() : voterView();
       } else view = voterView();
