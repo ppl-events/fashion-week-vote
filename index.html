@@ -215,15 +215,15 @@ var FIREBASE_CONFIG = {
 (function(){
   var app = document.getElementById('app');
   var G = [
-    {k:'male',   label:'Male',   icon:'🤵', cat:'Best Dressed – Male', grp:'Gents', one:'Gent', vh:'Best dressed Gent?'},
-    {k:'female', label:'Female', icon:'👗', cat:'Best Dressed – Female', grp:'Ladies', one:'Lady', vh:'Best dressed Lady?'}
+    {k:'male',   label:'Male',   icon:'🤵', cat:'Best Dressed – Male', grp:'Gents', one:'Gent', vh:'Best Dressed Gent?'},
+    {k:'female', label:'Female', icon:'👗', cat:'Best Dressed – Female', grp:'Ladies', one:'Lady', vh:'Best Dressed Lady?'}
   ];
   var db=null, auth=null, uid=null, isAdmin=false, ready=false, slow=false, needSetup=false, fatal='';
-  var cfg = {title:'SMB Fashion Week', round:0, phase:'voting', reveal:0, endsAt:null, timerLen:10, contestants:{male:[],female:[]}, result:null};
+  var cfg = {title:'SMB Fashion Week', round:0, phase:'voting', reveal:0, endsAt:null, voteClosed:false, timerLen:10, contestants:{male:[],female:[]}, result:null};
   var myVote = {}, votes = [], pick = {}, tab = 'setup', modal = null, toastMsg = '';
   var linkText = location.href.split('#')[0].split('?')[0];
   var loginOpen = false, loginPass = '', loginErr = '';
-  var unsubMine = null, unsubAll = null, unsubAdm = null, barOpen = false, expiredShown = false, confettiFired = false, confettiCv = null, confettiRAF = null;
+  var unsubMine = null, unsubAll = null, unsubAdm = null, barOpen = false, expiredShown = false, confettiFired = false, flagSent = false, confettiCv = null, confettiRAF = null;
 
   function h(tag, props){
     var e = document.createElement(tag);
@@ -349,9 +349,9 @@ var FIREBASE_CONFIG = {
       saveCfg({phase:'closed', result:result, reveal:0, endsAt:null});
     }).catch(function(){ toast('Could not read votes.'); });
   }
-  function reopenVoting(){ expiredShown = false; confettiFired = false; saveCfg({phase:'voting', result:null, reveal:0, endsAt:null}); }
-  function startTimer(secs){ secs = Math.max(5, Math.min(3600, Math.round(Number(secs)||10))); expiredShown = false; saveCfg({timerLen:secs, endsAt:Date.now()+secs*1000, startedAt:firebase.firestore.FieldValue.serverTimestamp()}); }
-  function stopTimer(){ expiredShown = false; saveCfg({endsAt:null}); }
+  function reopenVoting(){ expiredShown = false; confettiFired = false; flagSent = false; saveCfg({phase:'voting', result:null, reveal:0, endsAt:null, voteClosed:false}); }
+  function startTimer(secs){ secs = Math.max(5, Math.min(3600, Math.round(Number(secs)||10))); expiredShown = false; flagSent = false; saveCfg({timerLen:secs, endsAt:Date.now()+secs*1000, voteClosed:false, startedAt:firebase.firestore.FieldValue.serverTimestamp()}); }
+  function stopTimer(){ expiredShown = false; flagSent = false; saveCfg({endsAt:null, voteClosed:false}); }
   function clockText(ms){ var t = Math.max(0, Math.ceil(ms/1000)), m = Math.floor(t/60), sec = t%60; return (m<10?'0':'')+m+':'+(sec<10?'0':'')+sec; }
   function announce(n){ tab = 'public'; saveCfg({phase:'result', reveal:n}); }
   function resetVotes(){
@@ -361,7 +361,8 @@ var FIREBASE_CONFIG = {
         return Promise.all(snap.docs.map(function(d){ return db.doc('votes/'+d.id).delete(); }));
       }).then(function(){
         confettiFired = false;
-        saveCfg({phase:'voting', result:null, reveal:0, endsAt:null, round:(cfg.round||0)+1});
+        flagSent = false;
+        saveCfg({phase:'voting', result:null, reveal:0, endsAt:null, voteClosed:false, round:(cfg.round||0)+1});
         toast('All votes cleared.');
       }).catch(function(){ toast('Could not clear votes.'); });
     };
@@ -380,9 +381,9 @@ var FIREBASE_CONFIG = {
   /* ---------- views ---------- */
   function hero(){
     return h('div',{class:'hero'},
-      h('div',{class:'kicker'},'✦ Vote now ✦'),
+      h('div',{class:'kicker'}, (cfg.phase==='closed'||cfg.voteClosed) ? '✦ Thank you ✦' : '✦ Vote now ✦'),
       h('h1',null,cfg.title||'SMB Fashion Week'),
-      h('p',null,'Gents take the runway first, then the Ladies! One vote per person – please vote only once.'));
+      (cfg.phase==='closed'||cfg.voteClosed) ? null : h('p',null,'Gents take the runway first, then the Ladies! One vote per person – please vote only once.'));
   }
   function footer(){
     return h('div',{class:'foot'}, h('a',{onclick:function(){ loginOpen = true; render(); }},'Organiser login'));
@@ -397,8 +398,8 @@ var FIREBASE_CONFIG = {
   function voterView(){
     if (cfg.phase==='result') return h('div',null, resultView(), isAdmin?null:footer());
     var wrap = h('div',{class:'wrap'}, hero());
-    if (cfg.phase==='closed') {
-      wrap.append(h('div',{class:'card empty'}, h('h2',{style:'justify-content:center'},'Voting is closed'), h('p',{class:'note'},'Thank you for voting! The winners will be revealed shortly.')));
+    if (cfg.phase==='closed' || cfg.voteClosed) {
+      wrap.append(h('div',{class:'card empty'}, h('h2',{style:'justify-content:center'},'⏱️ Voting has closed'), h('p',{class:'note',style:'font-size:16px;margin-top:8px'},'Thank you for taking part!')));
       if (!isAdmin) wrap.append(footer());
       return wrap;
     }
@@ -525,7 +526,7 @@ var FIREBASE_CONFIG = {
         var w = d.rows.find(function(r){ return r.id===d.winnerId; });
         if (!w) return null;
         return h('div',{class:'wcard pop royalcard'}, h('div',{class:'crown'},'👑'),
-          h('div',{class:'cat'}, 'Best dressed '+g.one),
+          h('div',{class:'cat'}, 'Best Dressed '+g.one),
           h('div',{class:'nm'}, w.name));
       });
       if (!confettiFired) { confettiFired = true; setTimeout(startConfetti, 250); }
@@ -547,7 +548,7 @@ var FIREBASE_CONFIG = {
       }
       var winId = closed && cfg.result[g.k] ? cfg.result[g.k].winnerId : null;
       var max = Math.max(1, rows.length ? rows[0].votes : 1);
-      var card = h('div',{class:'livecard'}, h('h3',null,g.icon+' Best dressed '+g.one));
+      var card = h('div',{class:'livecard'}, h('h3',null,g.icon+' Best Dressed '+g.one));
       if (!rows.length) card.append(h('div',{class:'note'},'No contestants'));
       rows.forEach(function(r,i){
         var pct = total ? Math.round(r.votes*100/total) : 0;
@@ -653,53 +654,15 @@ var FIREBASE_CONFIG = {
   }
 
   setInterval(function(){
-    if (!isAdmin || tab!=='live' || cfg.phase!=='voting' || !cfg.endsAt) return;
-    var rem = cfg.endsAt - Date.now(), el = document.getElementById('clock');
-    if (el) el.textContent = clockText(rem);
-    if (rem <= 0 && !expiredShown) { expiredShown = true; render(); }
+    if (!isAdmin || cfg.phase!=='voting' || !cfg.endsAt) return;
+    var rem = cfg.endsAt - Date.now();
+    if (tab==='live') {
+      var el = document.getElementById('clock');
+      if (el) el.textContent = clockText(rem);
+      if (rem <= 0 && !expiredShown) { expiredShown = true; render(); }
+    }
+    if (rem <= -3000 && !cfg.voteClosed && !flagSent) { flagSent = true; saveCfg({voteClosed:true}); }
   }, 500);
-
-  /* ---------- confetti ---------- */
-  function startConfetti(){
-    if (confettiRAF) cancelAnimationFrame(confettiRAF);
-    if (!confettiCv) {
-      confettiCv = document.createElement('canvas');
-      confettiCv.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:45';
-      document.body.appendChild(confettiCv);
-    }
-    var cv = confettiCv, dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
-    cv.width = W*dpr; cv.height = H*dpr;
-    var ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
-    var colors = ['#e2b857','#b8892b','#d96b94','#6b1d3a','#2f6f73','#ffffff','#f3d58a','#4a3a8a','#e8504a'];
-    var ps = [];
-    function burst(n, x, y, dir){
-      for (var i=0;i<n;i++){
-        var a = (-Math.PI/2) + dir*(Math.random()*0.9) + (Math.random()-.5)*0.4, sp = 11 + Math.random()*13;
-        ps.push({x:x,y:y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,w:6+Math.random()*7,h:9+Math.random()*9,rot:Math.random()*6.28,vr:(Math.random()-.5)*.4,c:colors[Math.floor(Math.random()*colors.length)],t:Math.random()*6.28});
-      }
-    }
-    function rain(n){
-      for (var i=0;i<n;i++) ps.push({x:Math.random()*W,y:-20,vx:(Math.random()-.5)*2,vy:2+Math.random()*3,w:6+Math.random()*7,h:9+Math.random()*9,rot:Math.random()*6.28,vr:(Math.random()-.5)*.3,c:colors[Math.floor(Math.random()*colors.length)],t:Math.random()*6.28});
-    }
-    var t0 = performance.now(), fired = {};
-    burst(90, 0, H, 1); burst(90, W, H, -1);
-    (function frame(now){
-      var el = now - t0;
-      if (el>900 && !fired.b2){ fired.b2=1; burst(80, 0, H, 1); burst(80, W, H, -1); }
-      if (el>1800 && !fired.b3){ fired.b3=1; burst(70, W*0.25, H, 0.6); burst(70, W*0.75, H, -0.6); }
-      if (el<4500) rain(3);
-      ctx.clearRect(0,0,W,H);
-      for (var i=ps.length-1;i>=0;i--){
-        var p = ps[i];
-        p.vy += 0.28; p.vx *= 0.992; p.vy *= 0.992; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.t += 0.12;
-        if (p.y > H + 30) { ps.splice(i,1); continue; }
-        ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot); ctx.scale(1, Math.cos(p.t));
-        ctx.fillStyle = p.c; ctx.fillRect(-p.w/2,-p.h/2,p.w,p.h); ctx.restore();
-      }
-      if (el < 7000 || ps.length) confettiRAF = requestAnimationFrame(frame);
-      else { ctx.clearRect(0,0,W,H); confettiRAF = null; }
-    })(t0);
-  }
 
   var resizeT = null;
   window.addEventListener('resize', function(){
